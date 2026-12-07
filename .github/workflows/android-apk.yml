@@ -1,0 +1,61 @@
+
+name: Build Deepfake AI APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'Deployed FastAPI base URL (for example https://your-service.onrender.com)'
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        working-directory: flutter_app
+        run: flutter create . --platforms=android
+
+      - name: Restore app manifest settings
+        working-directory: flutter_app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          if permission not in s:
+              s = s.replace('<application', permission + '\n    <application', 1)
+          s = s.replace('android:label="flutter_app"', 'android:label="Deepfake AI"')
+          p.write_text(s)
+          PY
+
+      - name: Install dependencies
+        working-directory: flutter_app
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: flutter_app
+        run: flutter build apk --release --dart-define=API_BASE_URL=${{ inputs.api_base_url }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepfake-ai-release-apk
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
